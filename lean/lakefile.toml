@@ -1,0 +1,53 @@
+name = "fp4_e2m1_bounds"
+version = "1.0.0"
+defaultTargets = [
+  "Shell",
+  "MaxRay",
+  "BallCdf",
+  "WeylSelberg",
+  "SharedRot",
+  "UncertaintyIH",
+  "UncertaintyIH_HW",
+  "SignedL4Core",
+  "SignedL4CertA",
+  "SignedL4CertB",
+  "SignedL4CertC",
+  "AdaptiveLower"
+]
+moreLeanArgs = ["-j1", "-s4096", "-M2000"]
+
+[[lean_lib]]
+name = "Shell"
+
+[[lean_lib]]
+name = "MaxRay"
+
+[[lean_lib]]
+name = "BallCdf"
+
+[[lean_lib]]
+name = "WeylSelberg"
+
+[[lean_lib]]
+name = "SharedRot"
+
+[[lean_lib]]
+name = "UncertaintyIH"
+
+[[lean_lib]]
+name = "UncertaintyIH_HW"
+
+[[lean_lib]]
+name = "SignedL4Core"
+
+[[lean_lib]]
+name = "SignedL4CertA"
+
+[[lean_lib]]
+name = "SignedL4CertB"
+
+[[lean_lib]]
+name = "SignedL4CertC"
+
+[[lean_lib]]
+name = "AdaptiveLower"

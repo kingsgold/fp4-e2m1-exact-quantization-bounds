@@ -1,0 +1,428 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdfauthor={Zining Li},
+  pdftitle={Exact Single-Scale Quantization Minimax Bounds, Adaptive Hadamard Envelopes, and Shared-Rotation Failure Barriers for 16-Element FP4 (E2M1)}}
+\setlength{\emergencystretch}{2.5em}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{Exact Single-Scale Quantization Minimax Bounds, Adaptive Hadamard Envelopes, and Shared-Rotation Failure Barriers for 16-Element FP4 (E2M1)}
+
+\author{Zining Li\\Independent Researcher}
+\date{December 31, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\begingroup\emergencystretch=3em\sloppy
+We determine exact worst-case relative squared error minimax constants, adaptive Hadamard uncertainty envelopes, and shared-rotation failure barriers for 16-element FP4 (E2M1) block quantization. Under a free positive real scale, the exact minimax distortion is $V = B / (1 + B) \in [0.0241738514393461, 0.0241738514393462)$, with $d_i = \sqrt{144+i} - \sqrt{143+i}$ for $i = 1,\dots,15$ and $B = \sum_{i=1}^{15} d_i^2$; outside the spike cone, a 3-scale convex certificate bounds loss by $241/10000 < V$. Under hardware $G=1$ quantization with nonnegative E4M3 block scales (bytes $0,\dots,126$) on the peak shell $[4,8)$, the exact minimax distortion is $23/887 \approx 0.0259301014656144$, uniquely attained up to signs and permutations at $(107/16, 9/32, \dots, 9/32)$ with optimal tie bytes $\{56, 57, 65, 73\}$. A 23-leaf rational defect tree proves this upper bound and compiles into a branch-limited C99 encoder tested under undefined-behavior and strict-bounds sanitizers. Against any post-hoc shared orthogonal rotation $R \in O(16)$ applied to a batch, we construct a single 8192-row peak-6 batch on which every shared rotation fails on at least $5045/8192$ rows simultaneously across four decoding strategies, including $8+8$ splitting and signed Hadamard transforms. For per-row adaptive preconditioning, we prove global upper bounds of $169/10000$ (free) and $23/1250$ ($G=1$) for $\{I, H_{16}\}$, and $37/2500$ (free) for $\{I, D_2 H_{16} D_1\}$, paired with an explicit integer witness giving lower bounds $57/5000$ (free) and $27/2359$ ($G=1$) for $\{I, H_{16}\}$. On the 3-support signed-Hadamard additive subfamily, dual polygonal proofs establish the exact $G=1$ minimax value $13/1813$. Eighteen pure-\texttt{Init} Lean~4.36.0 modules check the finite algebraic, combinatorial, and interval certificates with $101$ audited axiom reports and zero external libraries. We state the continuous measure bridges left on paper and mark the exact global adaptive minimax constants and MXFP4 bounds as open.\par\endgroup
+\end{abstract}
+
+\section{Introduction}
+
+Low-bit floating-point block formats reduce memory traffic and arithmetic cost in large-model training and inference \cite{ieee754,micikevicius2022fp8,rouhani2023mx,nvidia2025nvfp4}. In a 16-element NVFP4-style block, sixteen signed magnitudes share one block scale $s > 0$ and snap to the E2M1 codebook
+\begin{equation}
+  \mathcal{C} = \left\{ 0, \pm \tfrac{1}{2}, \pm 1, \pm \tfrac{3}{2}, \pm 2, \pm 3, \pm 4, \pm 6 \right\}
+  = \tfrac{1}{2}\mathcal{J},
+  \qquad
+  \mathcal{J} = \{0, \pm 1, \pm 2, \pm 3, \pm 4, \pm 6, \pm 8, \pm 12\}.
+\end{equation}
+Floating-point error analysis typically relies on average-case rounding assumptions or asymptotic bit budgets \cite{higham2002,muller2018}. Recent quantization systems pair 4-bit codebooks with orthogonal or Hadamard rotations to spread outlier energy across coordinates \cite{tseng2024quip,ashkboos2024quarot,lin2024qserve,liu2024spinquant,castro2025quartet,egiazarian2025mxfp4,shao2025blockrot}. Those designs raise two concrete mathematical questions for a single 16-lane E2M1 block: what is the sharp worst-case relative squared error under a single scale, and how much error remains when we allow shared rotations across a batch or adaptive Hadamard transforms per row?
+
+For a nonzero row $w \in \mathbb{R}^{16}$ and a finite or continuous scale set $\mathcal{S} \subset (0, \infty)$, define the relative squared error
+\begin{equation}
+  L(w; \mathcal{S}) = \min_{s \in \mathcal{S}} \frac{\sum_{i=1}^{16} \min_{c \in \mathcal{C}} (w_i - s c)^2}{\|w\|_2^2}.
+\end{equation}
+We study two scale models. In the \emph{free} model, $\mathcal{S} = (0, \infty)$. In the \emph{hardware $G=1$} model, $\mathcal{S}$ consists of the $127$ nonnegative finite E4M3 values indexed by bytes $b \in \{0, \dots, 126\}$, defined by $s(b) = b/512$ for $0 \le b \le 7$ and $s(b) = (8 + (b \bmod 8)) 2^{\lfloor b/8 \rfloor - 10}$ for $8 \le b \le 126$. Note that $s(b)$ equals $u(b)/1024$ where $u(b) \in \mathbb{Z}_{\ge 0}$ is the integer scale tick. By dyadic invariance on normal ranges, normalizing a row by powers of two places its peak magnitude $M = \max_i |w_i|$ inside the canonical shell $[4, 8)$.
+
+We report four groups of verified results:
+\begin{enumerate}
+  \item Exact single-scale minimax constants: $V = B/(1+B)$ for free scales and $23/887$ for $G=1$ hardware scales on $[4,8)$, with a 23-leaf rational defect certificate, a Lean~4.36.0 proof for all rational rows, and a branch-limited C99 reference encoder.
+  \item A simultaneous shared-rotation failure barrier: a single 8192-row peak-6 batch defeating every shared $R \in O(16)$ across four decoding strategies simultaneously on at least $5045/8192$ rows.
+  \item Global adaptive Hadamard upper envelopes and explicit witnesses: $169/10000$ (free) and $23/1250$ ($G=1$) for $\{I, H_{16}\}$, $37/2500$ (free) for $\{I, D_2 H_{16} D_1\}$, and an explicit integer witness giving $57/5000$ (free) and $27/2359$ ($G=1$) lower bounds for $\{I, H_{16}\}$.
+  \item Exact and tight subfamily results: exact $G=1$ minimax $13/1813$ on the 3-support signed-Hadamard additive subfamily, and a free lower bound $9/1691$ on a 2-flat signed family.
+\end{enumerate}
+
+All computer-assisted certificates are replayed without external numerical solvers or floating-point rounding. Eighteen Lean~4.36.0 modules \cite{demoura2021lean4} import \texttt{Init} only and undergo kernel replay via \texttt{leanchecker -v}. Section~\ref{sec:boundaries} records the exact boundary between machine-checked facts, dual exact Python and C99 verification, pen-and-paper analytic bridges, and open problems.
+
+\section{Exact Single-Scale Minimax Bounds}
+
+\subsection{Free Real Scale}
+
+When $s \in (0,\infty)$ is unconstrained, homogeneity lets us fix the peak magnitude at $M = 6$ (or $M = 1$ by rescaling). A row sits in the \emph{spike cone} if $\max_{i \ge 1} |w_i| < M/12$ after placing the peak in coordinate $0$. Inside that cone, the optimal scale snaps the peak to code $6$ with residual $M - 6s$, and snaps each small coordinate to either $0$ or $s/2$. Balancing the peak against the $15$ tail coordinates produces a monotone family of worst-case magnitudes
+\begin{equation}
+  d_i = \sqrt{144 + i} - \sqrt{143 + i}, \qquad i = 1, \dots, 15.
+\end{equation}
+Set $B = \sum_{i=1}^{15} d_i^2$. Integer square-root bracketing in exact Python arithmetic (scaling by $10^{26}$) encloses
+\begin{equation}
+  V = \frac{B}{1 + B} \in [0.0241738514393461,\, 0.0241738514393462).
+\end{equation}
+Up to global scaling, coordinate permutations, and sign flips, $(1, d_1, \dots, d_{15})$ uniquely attains $V$ inside the cone. Outside the cone ($\max_{i \ge 1} |w_i| \ge M/12$), we evaluate a single-leaf convex mixture over three common scales $\{243/256, 1, 3/2\}$ with integer weights $(5, 2, 3)$ (scaled by $2^{24}$ in the certificate). Checking all E2M1 transition midpoints and endpoints confirms a global outside-cone upper bound of
+\begin{equation}
+  L_{\mathrm{free}}(w) \le \frac{241}{10000} = 0.0241 < V.
+\end{equation}
+Because $241/10000 < V$, the spike cone contains the unique global maximizer for free real scales.
+
+\subsection{Hardware \texorpdfstring{$G=1$}{G=1} Minimax Constant \texorpdfstring{$23/887$}{23/887}}
+
+Restricting the block scale to nonnegative E4M3 bytes $b \in \{0, \dots, 126\}$ removes continuous scale tuning and shifts the worst case upward. Earlier narrow-band analysis gave a witness at $(957/128, 5/16, \dots, 5/16)$ with relative error $151/5911 \approx 0.02554559$ and eight tied bytes $\{57, 58, 63, 66, 71, 74, 79, 87\}$. We improve and close the entire shell $[4, 8)$.
+
+\begin{theorem}[Rational Hardware $G=1$ Minimax]\label{thm:hw-exact}
+Let $w = (m, x_1, \dots, x_{15}) \in \mathbb{Q}^{16}$ satisfy $4 \le m \le 8$ and $0 \le x_i \le m$ for all $i$. Then there exist an E4M3 byte $b \in \{0, \dots, 126\}$ and E2M1 code magnitudes $c_0, \dots, c_{15} \in \mathcal{C} \cap [0,6]$ such that
+\begin{equation}
+  \frac{\sum_{i=0}^{15} (w_i - s(b) c_i)^2}{\sum_{i=0}^{15} w_i^2} \le \frac{23}{887}.
+\end{equation}
+Equality holds at $w_{\mathrm{hw}} = (107/16, 9/32, \dots, 9/32)$ (equivalently $(6848, 288, \dots, 288)/1024$), where the minimum over all $127$ bytes equals $23/887$ and is attained exclusively at bytes $\{56, 57, 65, 73\}$.
+\end{theorem}
+
+The upper bound uses a minimax convex defect tree over peak and runner-up magnitude bands. For any nonnegative integer mixture $\sum_{b} \alpha_b = A > 0$ over bytes $b$, define the lane defect at target rate $T = 23/887$ as
+\begin{equation}
+  \Delta_{\alpha}(x) = 887 \sum_{b} \alpha_b \min_{j \in \mathcal{J}_+} \bigl(x - u(b) j\bigr)^2 - 23 A x^2,
+\end{equation}
+where $\mathcal{J}_+ = \{0, 1, 2, 3, 4, 6, 8, 12\}$ and $x$ is measured in units of $1/1024$. Between consecutive transition midpoints $(j_k + j_{k+1}) u(b)/2$ of the constituent scales, $\Delta_{\alpha}(x)$ is a convex quadratic with second derivative $2(887 - 23)A > 0$, so its maximum over any closed interval lies at an endpoint or an interior transition midpoint. If $\sum_{i=0}^{15} \sup_{x \in I_i} \Delta_{\alpha}(x) \le 0$ on a leaf box, averaging implies some single byte $b$ in the leaf support achieves loss at most $23/887$ for every row in that box.
+
+Our hardware certificate contains $23$ leaves, reaches depth $7$, checks $496$ endpoints and midpoints, uses $16$ distinct E4M3 bytes ($50,\dots,65$), and restricts every leaf support to at most $4$ candidate bytes. Two independent integer Python checkers replay the certificate from scratch. In Lean~4.36.0, the seven modules under \texttt{Shell} verify both the upper bound (\texttt{Price.finiteUpper}) for all rational denominators $d > 0$ and the sharp lower bound (\texttt{Price.exactSpike}) across all $127$ bytes and all signed E2M1 codes.
+
+Evaluating the same 23-leaf tree with an explicit runner-up floor $x_1 \ge m/12$ gives a strict away-from-spike margin:
+\begin{equation}
+  L_{\mathrm{hw}}(w) \le \frac{168529271}{6499368320} = \frac{23}{887} - \frac{9}{6499368320}.
+\end{equation}
+Two separate exact Python evaluators confirm this strict negative defect across all $23$ leaves.
+
+\subsection{Certified C99 Reference Encoder and Companion Decoder}
+
+The 23-leaf decision tree compiles into a lookup table and binary decision tree (\texttt{policy.h}) driving a C99 function \texttt{encode16} (\texttt{encode.c}). It accepts $16$ signed \texttt{int16\_t} lanes in units of $1/1024$, rejects rows outside $[4096, 8191]$ by returning $-1$ without modifying the output buffer, traverses at most $7$ comparisons on peak and runner-up magnitudes, tries at most $4$ candidate scales, and emits $9$ bytes (one E4M3 byte plus $16$ low-nibble-first E2M1 codes). Midpoints round to smaller magnitude, negative zeros canonicalize to $+0$, and scale ties break to the smaller byte index. All intermediate products fit in 32-bit signed integers and sums of squares fit in \texttt{uint32\_t}, using zero floating-point operations.
+
+We compile \texttt{encode.c} with GCC using \texttt{-std=c99} \texttt{-Wall} \texttt{-Wextra} \texttt{-Werror} \texttt{-pedantic} \texttt{-O2} \texttt{-fsanitize=undefined,\allowbreak bounds-strict} \texttt{-fno-sanitize-recover=all} and test $1878$ rows covering all $23$ leaves, heavy peaks, all $16$ peak positions, signs, midpoints, truncation, and $3$ out-of-domain rejections. Mutating the midpoint comparison from \texttt{2*t>u} to \texttt{2*t>=u} triggers an immediate mismatch caught by the independent Python oracle. We did not run AddressSanitizer or throughput benchmarks on \texttt{encode.c}. A companion dense streaming decoder (\texttt{packed.c}) unpacks 15-byte signed row records and computes exact \texttt{int64\_t} dot products; under the same UBSan and \texttt{bounds-strict} flags, it matches the Python reference on all $3316$ input pairs ($259$ invalid rows rejected) and rejects a truncated 29-byte frame with exit code $2$.
+
+\section{Shared-Rotation Failure Barriers on \texorpdfstring{$O(16)$}{O(16)}}\label{sec:rot}
+
+Practical rotation-based quantization applies a single orthogonal matrix $R \in O(16)$ to an entire batch of rows \cite{tseng2024quip,ashkboos2024quarot,liu2024spinquant}. We prove that for a fixed batch size of $8192$ peak-6 real rows, no shared rotation $R \in O(16)$ chosen even after inspecting the entire batch can prevent high quantization error across four progressively richer decoding strategies:
+\begin{enumerate}
+  \item \texttt{single}: direct E2M1 quantization of $Rw$ with one real scale.
+  \item \texttt{split8}: independent scales on the first $8$ and last $8$ lanes of $Rw$.
+  \item \texttt{split8\_I\_HD1}: best of \texttt{split8} on $Rw$ or on $H_{16} D_1 Rw$ over $D_1 \in \{\pm 1\}^{16}$ (modulo global sign and $H_{16}$ symmetries, $1 + 2^{11} = 2049$ effective branches).
+  \item \texttt{split8\_I\_HD1\_HD2HD1}: adds $H_{16} D_2 H_{16} D_1 Rw$, totaling $1 + 2^{11} + 2^{22} = 4196353$ branches.
+\end{enumerate}
+
+Here $H_{16} = \frac{1}{4} H_2^{\otimes 4}$ denotes the normalized 16-point Sylvester-Hadamard matrix \cite{sylvester1867,horadam2007}.
+
+\begin{theorem}[Simultaneous Shared-Rotation Barrier]\label{thm:rot}
+There exists a single batch of $8192$ real rows in $\mathbb{R}^{16}$ with peak magnitude $6$ such that for every $R \in O(16)$, the four strategies fail their respective squared-error thresholds $(t_s/2048)^2$ on at least the counts listed in Table~\ref{tab:rot}. In particular, every shared rotation fails simultaneously on at least $5045/8192$ rows across all four strategies.
+\end{theorem}
+
+\begin{table}[t]
+\centering
+\caption{Parameters and certified failure counts for the 8192-row peak-6 shared-rotation barrier on $O(16)$. Thresholds are $(t_s/2048)^2$, angle bins equal $64$, and $\delta = 1/\delta^{-1}$ is the operator-norm net radius.}
+\label{tab:rot}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrc@{}}
+\toprule
+Strategy & $t_s$ & Branches & $|G_{\mathrm{sym}}|$ & $\delta^{-1}$ & $p_s$ (ppm) & Bits $B_s$ & Tilt $a/b$ & Misses $\ge$ \\
+\midrule
+\texttt{single} & 124 & 1 & $2^{16}\cdot 16!$ & 8192 & 153236 & 1629 & $16/5$ & 5174 \\
+\texttt{split8} & 95 & 1 & $2^{16}\cdot (8!)^2\cdot 2$ & 8192 & 79768 & 1642 & $47/12$ & 6103 \\
+\texttt{split8\_I\_HD1} & 51 & 2049 & $2^{16}\cdot 16\cdot 168$ & 8192 & 65831 & 1662 & $17/4$ & 6298 \\
+\texttt{split8\_I\_HD1\_HD2HD1} & 31 & 4196353 & $2^{16}\cdot 16\cdot 168$ & 16384 & 156698 & 1782 & $27/8$ & 5045 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Four exact ingredients tighten the probabilistic method and net union bound from prior weaker estimates (which proved $4566/8192$ misses):
+\begin{enumerate}
+  \item \textbf{Maximal-ray reduction.} Every nonzero code vector $q \in \mathcal{J}^d$ is proportional to a \emph{maximal} ray satisfying either $\max_i |q_i| = 12$, or $\max_i |q_i| = 8$ and some $|q_i| \in \{1, 3, 6\}$. Exact inclusion-exclusion counts $(15^d - 1) - (11^d - 1) - (7^d - 5^d)$ yield $2{,}343{,}157{,}568$ maximal rays in $d=8$ and $6{,}522{,}425{,}545{,}506{,}639{,}488$ in $d=16$. Lean checks both the reduction and both counts in \texttt{MaxRay.lean}.
+  \item \textbf{Asymmetric Voronoi truncation and $\pi$ brackets.} For $d=16$ we use the exact odd-order spherical CDF $C_{15}(z)$ and for $d=8$ we bound $(1 - u)^{13/2} \le (1 - u)^6 T_5(u)$ with the degree-5 Taylor upper bound $T_5(u) = 1 - u/2 - u^2/8 - u^3/16 - 5u^4/128 - 7u^5/256$ on $[0,1]$. Dalzell's integral \cite{dalzell1944} supplies the exact rational bracket $392699/125000 < \pi < 355/113$. Together with degree-5/4 Taylor bounds for $\sin$ and $\cos$ over $64$ angle bins, these certify the upper probability caps $p_s$ in parts per million. Lean checks the derivative identities, positivity, and Dalzell bracket in \texttt{BallCdf.lean}.
+  \item \textbf{Weyl-Selberg volume gain and symmetry.} Bounding the Haar volume of an operator-norm $\delta$-ball in $SO(16)$ via the Weyl integration formula and Selberg-type determinants \cite{forrester2008selberg} gives an exact $8 \times 8$ rational determinant ratio whose product with $\pi_{\mathrm{lo}}^{112}$ exceeds $2^{70}$. Dual Python implementations compute the determinants by Gaussian elimination and by fraction-free Bareiss elimination \cite{bareiss1968}. In addition, the finite group $GL(3, 2)$ of order $168$ acts on coordinate indices via invertible $\mathbb{F}_2$-linear maps and commutes with $H_{16}$, increasing $|G_{\mathrm{sym}}|$ for the Hadamard strategies. Lean checks the exact determinants, the $> 2^{70}$ gain, $|GL(3,2)| = 168$, and commutation with $H_{16}$ in \texttt{WeylSelberg.lean}.
+  \item \textbf{Exact Chernoff expectation.} For each strategy $s$, applying a rational exponential tilt $t_s = a_s/b_s > 1$ \cite{chernoff1952} checks
+  \begin{equation}
+    2^{B_s + 2} \bigl(b_s Q + (a_s - b_s) p_s\bigr)^{8192} < a_s^{h_s} b_s^{8192 - h_s} Q^{8192}, \qquad Q = 10^6,
+  \end{equation}
+  so fewer than $h_s$ successes occur across $8192$ draws, guaranteeing at least $8193 - h_s$ failures. Lean checks the four volume inequalities, the four tilt inequalities, and the simultaneous batch existence lemma in \texttt{SharedRot.lean}.
+\end{enumerate}
+
+\section{Adaptive Preconditioning Bounds and Exact Subfamilies}
+
+When the encoder selects a transform per row, shared-rotation barriers do not apply. We establish global upper envelopes and explicit witnesses for $\{I, H_{16}\}$ and $\{I, D_2 H_{16} D_1\}$, alongside exact constants on restricted subfamilies.
+
+\subsection{Unsigned Adaptive \texorpdfstring{$\{I, H_{16}\}$}{\{I, H16\}}: Free and Hardware \texorpdfstring{$G=1$}{G=1} Envelopes}
+
+Let $w \in \mathbb{R}^{16}$ be nonzero and let $u = H_{16} w$. Because every entry of $H_{16}$ has magnitude $1/4$, the transform satisfies $\|u\|_{\infty} \le \|w\|_1 / 4$. Whenever $w$ sits inside the spike cone ($M = 6$, $\max_{i \ge 1} |w_i| < 1/2$), the residual tail mass in $u$ obeys the $L_1/L_{\infty}$ uncertainty inequality
+\begin{equation}\label{eq:l1-unc}
+  \sum_{i=1}^{15} |u_i| \ge 3 \|u\|_{\infty}.
+\end{equation}
+We verify \eqref{eq:l1-unc} directly in Lean (\texttt{uncertainty\_l1} in \texttt{UncertaintyIH.lean}). Adding a nonnegative dual multiplier $\alpha \bigl(\sum_{i=1}^{15} |u_i| - 3 \|u\|_{\infty}\bigr) \ge 0$ separates peak and tail defects into one-dimensional piecewise-quadratic constraints over $u_{\infty} = 6$ and $t \in [0, 6]$. Using an 18-scale mixture, $120$ subintervals, and $\alpha = 67/2048$, Lean checks the free global bound
+\begin{equation}
+  \min\bigl(L_{\mathrm{free}}(w), L_{\mathrm{free}}(H_{16} w)\bigr) \le \frac{169}{10000} = 0.0169.
+\end{equation}
+For hardware $G=1$ scales on the peak shell $[4,8)$, the peak of $u = H_{16} w$ can shift relative to $M$ into $[1/16, 32]$. Dyadic shift invariance maps normal E4M3 scales bijectively across those powers of two. Partitioning $[4,8)$ into $16$ peak bins (each supported on at most $9$ normal E4M3 bytes) and checking $17$ peak pieces and $702$ tail pieces in \texttt{UncertaintyIH\_HW.lean} establishes the global hardware bound
+\begin{equation}
+  \min\bigl(L_{\mathrm{hw}}(w), L_{\mathrm{hw}}(H_{16} w)\bigr) \le \frac{23}{1250} = 0.0184.
+\end{equation}
+Relative to single-scale bounds ($241/10000$ outside the cone and $23/887$ for $G=1$), two-branch unsigned Hadamard adaptation reduces guaranteed worst-case loss by $29.9\%$ (free) and $29.0\%$ ($G=1$).
+
+\subsection{Signed Adaptive \texorpdfstring{$\{I, D_2 H_{16} D_1\}$}{\{I, D2 H16 D1\}} via Walsh Fourth Moments}
+
+Allowing a per-row input sign flip $D_1 \in \{\pm 1\}^{16}$ sharpens the spreading guarantee via the fourth-moment Walsh identity. Summing over all $2^{16}$ sign patterns $D_1$ yields
+\begin{equation}
+  \sum_{D_1 \in \{\pm 1\}^{16}} \|4 H_{16} D_1 w\|_4^4 = 2^{16} \cdot 16 \bigl(3 \|w\|_2^4 - 2 \|w\|_4^4\bigr).
+\end{equation}
+Lean proves this identity algebraically in \texttt{SignedL4Core.lean} (\texttt{walshSum4\_eq}). For a row inside the spike cone, $\|w\|_4^4$ dominates $\|w\|_2^4$, guaranteeing a sign pattern $D_1$ whose output $u = H_{16} D_1 w$ satisfies $6 \|u\|_4^4 \le \|u\|_2^4$. Writing $R = \|u\|_2^2 / \|u\|_{\infty}^2$, Cauchy-Schwarz implies $R \in [8/3, 16]$. Enforcing both the second-moment constraint $\sum_{i=1}^{15} u_i^2 = (R-1) u_{\infty}^2$ (multiplier $\lambda$) and the fourth-moment constraint $\sum_{i=1}^{15} u_i^4 \le (R^2/6 - 1) u_{\infty}^4$ (multiplier $\mu \ge 0$) reduces each tail subinterval to checking nonnegativity of a quartic polynomial. Representing each quartic in the Bernstein basis \cite{farouki2012bernstein} ensures nonnegativity whenever all five control points are nonnegative. Partitioning $R \in [8/3, 16]$ into $23$ bins (at most $19$ scales per bin, $2445$ pieces total) across \texttt{SignedL4CertA}, \texttt{SignedL4CertB}, and \texttt{SignedL4CertC} proves the free global bound
+\begin{equation}
+  \min_{D_1, D_2} \min\bigl(L_{\mathrm{free}}(w), L_{\mathrm{free}}(D_2 H_{16} D_1 w)\bigr) \le \frac{37}{2500} = 0.0148.
+\end{equation}
+Note that adding $D_2$ leaves coordinate magnitudes invariant and can be absorbed into E2M1 sign bits. This improves over the outside-cone single-scale bound by $38.6\%$.
+
+\subsection{Explicit Adaptive Lower-Bound Witness}
+
+To bracket the optimal adaptive $\{I, H_{16}\}$ constant from below, consider the explicit integer vector
+\begin{equation}
+  w_* = (-16, -12, 3, -3, 5, -12, -51, 15, 8, -20, -42, 4, -27, 28, -23, -64),
+\end{equation}
+with $\|w_*\|_2^2 = 11795$. Define $u = 4 w_*$ and $v = 4 H_{16} w_*$; both lie in $\mathbb{Z}^{16}$ and satisfy $\|u\|_2^2 = \|v\|_2^2 = 188720$. Exact breakpoint scanning over all positive real scales and all E2M1 code assignments (verified in \texttt{AdaptiveLower.lean} and independently in Python) gives
+\begin{equation}
+\begin{aligned}
+  L_{\mathrm{free}}(u) &= \frac{27859}{2417975} \approx 0.01152162, \\
+  L_{\mathrm{free}}(v) &= \frac{395111}{34535760} \approx 0.01144063 \ge \frac{57}{5000} = 0.0114.
+\end{aligned}
+\end{equation}
+Scaling both vectors by $2^{-6}$ places their peaks in $[4, 8)$ and yields exact $G=1$ hardware losses
+\begin{equation}
+\begin{aligned}
+  L_{\mathrm{hw}}(2^{-6} u) &= \frac{109}{9436} \approx 0.01155150 \text{ (unique byte } 55\text{)}, \\
+  L_{\mathrm{hw}}(2^{-6} v) &= \frac{27}{2359} \approx 0.01144553 \text{ (unique byte } 56\text{)}.
+\end{aligned}
+\end{equation}
+Thus the exact global adaptive $\{I, H_{16}\}$ minimax constant lies in $[57/5000, 169/10000]$ (free) and $[27/2359, 23/1250]$ ($G=1$).
+
+\subsection{Exact 3-Support Additive and 2-Flat Signed Subfamilies}
+
+For structured sparse vectors, we obtain tighter results by exact planar geometry. On the 3-support additive subfamily $w = (A, A-C, C, 0, \dots, 0)$ with $4 \le A < 8$ and $0 \le 2C \le A$, adaptive $\{I, D_2 H_{16} D_1\}$ (even when allowing an optional $8+8$ half-block split) achieves the exact $G=1$ minimax value
+\begin{equation}
+  L_{\mathrm{add}}^* = \frac{13}{1813} \approx 0.00717044,
+\end{equation}
+attained at $(129/20, 79/20, 5/2, 0, \dots, 0)$ with optimal bytes $\{56, 57, 64, 65, 72, 73\}$ for $I$ and $\{48, 49, 56, 57, 64, 65\}$ for $H_{16}$. Two independent exact Python proofs verify this covering over the trapezoid $4096 \le x \le 8192$, $0 \le 2y \le x$ (scaled by $1024$): one checks $109$ convex rational Voronoi polygons ($606$ corners, exact twice-area $25{,}165{,}824$) via affine domination, and the second fans those polygons into $388$ oriented triangles ($220$ unique vertices) and verifies exact chain-boundary cancellation plus all $16$ sign branches.
+
+On the 2-flat signed family containing $(60, 36, 24, 0, \dots, 0)/10$, exact ray enumeration and full 16-mask $H_{16}$ breakpoint scanning prove a free-scale lower bound of $9/1691 \approx 0.00532229$ for $\{I, D_2 H_{16} D_1\}$ including $8+8$ splitting (improving over an earlier $99/20099 \approx 0.00492562$ candidate at $(15, 13, 2, 0)$). Together with the quartic fourth-moment upper bound, the global free $\{I, D_2 H_{16} D_1\}$ minimax constant lies in $[9/1691, 37/2500]$.
+
+\section{Summary Tables and Verification Boundaries}\label{sec:boundaries}
+
+Table~\ref{tab:summary} collects all single-scale, adaptive, and subfamily bounds. Table~\ref{tab:lean} inventories all $18$ pure-\texttt{Init} Lean~4.36.0 modules, including exact theorem counts, \texttt{\#print axioms} counts, and every \texttt{set\_option} directive present in the source files. Table~\ref{tab:boundaries} separates machine-checked theorems from dual Python/C verification, pen-and-paper analytic bridges, and open problems.
+
+\begin{table}[t]
+\centering
+\caption{Summary of proven quantization bounds and witnesses for 16-element E2M1 blocks. Exact values denote matching upper and lower bounds; brackets mark open intervals.}
+\label{tab:summary}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+Regime & Scale & Exact / Bound & Decimal & Status \\
+\midrule
+Single-scale, spike cone & Free & $V = B/(1+B)$ & $0.02417385\dots$ & Exact (encl.\ + paper) \\
+Single-scale, outside cone & Free & $\le 241/10000$ & $0.02410000$ & Dual Python \\
+Single-scale, prior strip & $G=1$ & $151/5911$ & $0.02554559$ & Witness (superseded) \\
+Single-scale, $[4,8)$ & $G=1$ & $23/887$ & $0.02593010$ & Exact (Lean + Py) \\
+Single-scale, away from spike & $G=1$ & $\le 168529271/6499368320$ & $0.02593010$ & Dual Python \\
+3-support additive & $G=1$ & $13/1813$ & $0.00717044$ & Exact (dual Py geom.) \\
+2-flat signed $\{I, D_2 H_{16} D_1\}$ & Free & $\ge 9/1691$ & $0.00532229$ & Lower (dual Py) \\
+Adaptive $\{I, H_{16}\}$ & Free & $\le 169/10000$ & $0.01690000$ & Upper (Lean + Py) \\
+Adaptive $\{I, H_{16}\}$, $[4,8)$ & $G=1$ & $\le 23/1250$ & $0.01840000$ & Upper (Lean + Py) \\
+Adaptive $\{I, D_2 H_{16} D_1\}$ & Free & $\le 37/2500$ & $0.01480000$ & Upper (Lean + Py) \\
+Witness $w_*$, $\{I, H_{16}\}$ & Free & $\ge 57/5000$ & $0.01140000$ & Lower (Lean + Py) \\
+Witness $2^{-6} w_*$, $u / v$ & $G=1$ & $109/9436$, $27/2359$ & $0.01155 / 0.01145$ & Exact at $w_*$ (Lean + Py) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Complete inventory of all $18$ pure-\texttt{Init} Lean~4.36.0 modules ($229$ theorem declarations, $101$ \texttt{\#print axioms} checks, zero external dependencies).}
+\label{tab:lean}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrr>{\raggedright\arraybackslash}p{0.44\textwidth}@{}}
+\toprule
+Module & Theorems & Axiom Checks & Disclosed \texttt{set\_option} \\
+\midrule
+\texttt{Shell/Logic.lean} & 5 & 0 & None \\
+\texttt{Shell/Lower.lean} & 5 & 0 & \texttt{maxRecDepth 3000}, \texttt{maxHeartbeats 900000} (scoped) \\
+\texttt{Shell/Convex.lean} & 5 & 0 & None \\
+\texttt{Shell/Intervals.lean} & 9 & 0 & None \\
+\texttt{Shell/Certificate.lean} & 22 & 0 & \texttt{maxHeartbeats 900000}, \texttt{maxRecDepth 4096} \\
+\texttt{Shell/Statement.lean} & 5 & 0 & None \\
+\texttt{Shell.lean} & 0 & 26 & None (driver auditing \texttt{Price.*}) \\
+\texttt{MaxRay.lean} & 15 & 3 & None \\
+\texttt{BallCdf.lean} & 13 & 9 & None \\
+\texttt{WeylSelberg.lean} & 41 & 7 & None \\
+\texttt{SharedRot.lean} & 21 & 10 & \texttt{exponentiation.threshold 50000} \\
+\texttt{UncertaintyIH.lean} & 18 & 2 & None \\
+\texttt{UncertaintyIH\_HW.lean} & 26 & 4 & \texttt{maxRecDepth 4096} (two scoped blocks) \\
+\texttt{SignedL4Core.lean} & 13 & 9 & None \\
+\texttt{SignedL4CertA.lean} & 8 & 8 & None \\
+\texttt{SignedL4CertB.lean} & 8 & 8 & None \\
+\texttt{SignedL4CertC.lean} & 7 & 7 & None \\
+\texttt{AdaptiveLower.lean} & 8 & 8 & None \\
+\midrule
+Total ($18$ modules) & $229$ & $101$ & All axioms $\subseteq \{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Verification trust boundaries and remaining open problems.}
+\label{tab:boundaries}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.44\textwidth}>{\raggedright\arraybackslash}p{0.50\textwidth}@{}}
+\toprule
+Claim or Component & Verification Status \\
+\midrule
+Rational $G=1$ minimax $23/887$ and unique spike witness & Lean~4.36.0 (\texttt{Init}-only) + \texttt{leanchecker -v} + dual Python \\
+Maximal rays, $8\times 8$ Weyl-Selberg determinants, $|GL(3,2)|=168$, Dalzell $\pi$ bracket, $C_{15}/C_{14}$ polynomials, Chernoff bounds & Lean~4.36.0 (\texttt{Init}-only) + \texttt{leanchecker -v} + dual Python (DP vs orbits, Gaussian vs Bareiss) \\
+Adaptive $\{I, H_{16}\}$ ($\le 169/10000$, $\le 23/1250$), signed $\{I, D_2 H_{16} D_1\}$ ($\le 37/2500$), witness $w_*$ & Lean~4.36.0 (\texttt{Init}-only) + \texttt{leanchecker -v} + dual Python \\
+Free single-scale $V$ enclosure, outside-cone $241/10000$, additive $13/1813$, signed 2-flat $9/1691$ & Dual independent exact stdlib Python \\
+C99 \texttt{encode.c} ($1878$ rows) and \texttt{packed.c} ($3316$ pairs) & GCC C99 \texttt{-Werror -pedantic} + UBSan + \texttt{bounds-strict} + Python oracle (no ASan or benchmark on \texttt{encode.c}) \\
+Rational-to-real extension of \texttt{finiteUpper}; Haar, Voronoi, and Weyl integral setup on $SO(16)$; calculus derivation of $d_i$ & Pen-and-paper analytic bridges (not formalized in Lean) \\
+Exact global minimax values for adaptive $\{I, H_{16}\}$ and $\{I, D_2 H_{16} D_1\}$; new MXFP4 (E8M0, block size 32) bounds & \textbf{OPEN} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Artifact Integrity and Negative Controls.}
+The companion pure-source verification archive runs in an isolated \texttt{env -i} single-core environment using the Python~3 standard library, GCC, and Lean~4.36.0. Zero forbidden Lean tokens (\texttt{sorry}, \texttt{admit}, \texttt{axiom}, \texttt{native\_decide}, \texttt{unsafe}, \texttt{extern}, \texttt{implemented\_by}, \texttt{run\_tac}, \texttt{elab}, \texttt{Mathlib}) appear in any module. Thirty-five destructive negative controls verify that tightened thresholds, zero weights, duplicate affine forms, reversed polygon winding, perturbed vertices, invalid E4M3 bytes, dropped interval bins, negative Bernstein coefficients, altered witnesses, truncated C streams, a midpoint rounding mutation in \texttt{encode.c}, a strictly tighter spike lemma (\texttt{FalseSpike.lean}), and a weakened peak budget (\texttt{BadIH.lean}) are all rejected cleanly.
+
+\paragraph{Open Problems.}
+Three targets remain open. First, close the gap between the lower witness $57/5000$ ($G=1$: $27/2359$) and the upper envelopes $169/10000$ ($G=1$: $23/1250$) for adaptive $\{I, H_{16}\}$. Second, narrow the free signed-Hadamard bracket $[9/1691, 37/2500]$ and establish a sharp hardware $G=1$ upper envelope for $\{I, D_2 H_{16} D_1\}$. Third, extend the certificate framework from 16-element E2M1 with E4M3 scales to 32-element MXFP4 blocks with power-of-two E8M0 scales \cite{rouhani2023mx,egiazarian2025mxfp4,shao2025blockrot}, and formalize the continuous Haar and real-extension bridges inside Lean.
+
+\begin{thebibliography}{99}
+
+\bibitem{ieee754}
+IEEE Computer Society,
+\emph{IEEE Standard for Floating-Point Arithmetic},
+IEEE Std 754-2019, 2019.
+doi:\texttt{10.1109/IEEESTD.2019.8766229}.
+
+\bibitem{rouhani2023mx}
+B.~D. Rouhani, R.~Zhao, A.~More, M.~Hall, et al.,
+\emph{Microscaling Data Formats for Deep Learning},
+arXiv:2310.10537, 2023.
+
+\bibitem{micikevicius2022fp8}
+P.~Micikevicius, D.~Stosic, N.~Burgess, M.~Cornea, et al.,
+\emph{FP8 Formats for Deep Learning},
+arXiv:2209.05433, 2022.
+
+\bibitem{nvidia2025nvfp4}
+NVIDIA, F.~Abecassis, A.~Agrusa, D.~Ahn, et al.,
+\emph{Pretraining Large Language Models with NVFP4},
+arXiv:2509.25149, 2025.
+
+\bibitem{tseng2024quip}
+A.~Tseng, J.~Chee, Q.~Sun, V.~Kuleshov, et al.,
+\emph{QuIP\#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks},
+arXiv:2402.04396, 2024.
+
+\bibitem{ashkboos2024quarot}
+S.~Ashkboos, A.~Mohtashami, M.~L. Croci, B.~Li, et al.,
+\emph{QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs},
+arXiv:2404.00456, 2024.
+
+\bibitem{lin2024qserve}
+Y.~Lin, H.~Tang, S.~Yang, Z.~Zhang, et al.,
+\emph{QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving},
+arXiv:2405.04532, 2024.
+
+\bibitem{liu2024spinquant}
+Z.~Liu, C.~Zhao, I.~Fedorov, B.~Soran, et al.,
+\emph{SpinQuant: LLM quantization with learned rotations},
+arXiv:2405.16406, 2024.
+
+\bibitem{castro2025quartet}
+R.~L. Castro, A.~Panferov, S.~Tabesh, O.~Sieberling, et al.,
+\emph{Quartet: Native FP4 Training Can Be Optimal for Large Language Models},
+arXiv:2505.14669, 2025.
+
+\bibitem{egiazarian2025mxfp4}
+V.~Egiazarian, R.~L. Castro, D.~Kuznedelev, A.~Panferov, et al.,
+\emph{Bridging the Gap Between Promise and Performance for Microscaling FP4 Quantization},
+arXiv:2509.23202, 2025.
+
+\bibitem{shao2025blockrot}
+Y.~Shao, P.~Wang, Y.~Chen, C.~Xu, et al.,
+\emph{Block Rotation is All You Need for MXFP4 Quantization},
+arXiv:2511.04214, 2025.
+
+\bibitem{higham2002}
+N.~J. Higham,
+\emph{Accuracy and Stability of Numerical Algorithms},
+2nd ed., SIAM, 2002.
+doi:\texttt{10.1137/1.9780898718027}.
+
+\bibitem{muller2018}
+J.-M. Muller, N.~Brunie, F.~de~Dinechin, C.-P. Jeannerod, et al.,
+\emph{Handbook of Floating-Point Arithmetic},
+2nd ed., Birkhauser, 2018.
+doi:\texttt{10.1007/978-3-319-76526-6}.
+
+\bibitem{demoura2021lean4}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean 4 Theorem Prover and Programming Language},
+Lecture Notes in Computer Science, pp.~625--635, Springer, 2021.
+doi:\texttt{10.1007/978-3-030-79876-5\_37}.
+
+\bibitem{sylvester1867}
+J.~J. Sylvester,
+\emph{Thoughts on inverse orthogonal matrices, simultaneous sign-successions, and tessellated pavements in two or more colours},
+Philosophical Magazine, 34, pp.~461--475, 1867.
+doi:\texttt{10.1080/14786446708639914}.
+
+\bibitem{horadam2007}
+K.~J. Horadam,
+\emph{Hadamard Matrices and Their Applications},
+Princeton University Press, 2007.
+doi:\texttt{10.1515/9781400842902}.
+
+\bibitem{dalzell1944}
+D.~P. Dalzell,
+\emph{On 22/7},
+Journal of the London Mathematical Society, 19, pp.~133--134, 1944.
+doi:\texttt{10.1112/jlms/19.75\_part\_3.133}.
+
+\bibitem{chernoff1952}
+H.~Chernoff,
+\emph{A Measure of Asymptotic Efficiency for Tests of a Hypothesis Based on the sum of Observations},
+The Annals of Mathematical Statistics, 23, pp.~493--507, 1952.
+doi:\texttt{10.1214/aoms/1177729330}.
+
+\bibitem{forrester2008selberg}
+P.~J. Forrester and S.~O. Warnaar,
+\emph{The importance of the Selberg integral},
+Bulletin of the American Mathematical Society, 45, 2008.
+doi:\texttt{10.1090/S0273-0979-08-01221-4}.
+
+\bibitem{bareiss1968}
+E.~H. Bareiss,
+\emph{Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination},
+Mathematics of Computation, 22, 1968.
+doi:\texttt{10.2307/2004533}.
+
+\bibitem{farouki2012bernstein}
+R.~T. Farouki,
+\emph{The Bernstein polynomial basis: A centennial retrospective},
+Computer Aided Geometric Design, 29, pp.~379--419, 2012.
+doi:\texttt{10.1016/j.cagd.2012.03.001}.
+
+\end{thebibliography}
+
+\end{document}

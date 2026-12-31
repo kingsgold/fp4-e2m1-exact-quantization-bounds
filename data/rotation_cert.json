@@ -1,0 +1,89 @@
+{
+  "version": "v1.0.0",
+  "rows": 8192,
+  "angle_bins": 64,
+  "prob_scale": 1000000,
+  "pi_lo": [
+    392699,
+    125000
+  ],
+  "pi_hi": [
+    355,
+    113
+  ],
+  "weyl_selberg_rat": [
+    2417851639229258349412352,
+    90437933972987508441425875810076994134583340526356494140625
+  ],
+  "weyl_selberg_min_pow2": 70,
+  "gl32_order": 168,
+  "max_ray_count_8": 2343157568,
+  "max_ray_count_16": 6522425545506639488,
+  "strategies": [
+    {
+      "name": "single",
+      "threshold_num": 124,
+      "threshold_den": 2048,
+      "branches": 1,
+      "delta_inv": 8192,
+      "g_sym": 1371195958099968000,
+      "probability_per_million": 153236,
+      "bits_bound": 1629,
+      "tilt": [
+        16,
+        5
+      ],
+      "first_excluded_hits": 3019,
+      "guaranteed_misses": 5174
+    },
+    {
+      "name": "split8",
+      "threshold_num": 95,
+      "threshold_den": 2048,
+      "branches": 1,
+      "delta_inv": 8192,
+      "g_sym": 213084064972800,
+      "probability_per_million": 79768,
+      "bits_bound": 1642,
+      "tilt": [
+        47,
+        12
+      ],
+      "first_excluded_hits": 2090,
+      "guaranteed_misses": 6103
+    },
+    {
+      "name": "split8_I_HD1",
+      "threshold_num": 51,
+      "threshold_den": 2048,
+      "branches": 2049,
+      "delta_inv": 8192,
+      "g_sym": 176160768,
+      "probability_per_million": 65831,
+      "bits_bound": 1662,
+      "tilt": [
+        17,
+        4
+      ],
+      "first_excluded_hits": 1895,
+      "guaranteed_misses": 6298
+    },
+    {
+      "name": "split8_I_HD1_HD2HD1",
+      "threshold_num": 31,
+      "threshold_den": 2048,
+      "branches": 4196353,
+      "delta_inv": 16384,
+      "g_sym": 176160768,
+      "probability_per_million": 156698,
+      "bits_bound": 1782,
+      "tilt": [
+        27,
+        8
+      ],
+      "first_excluded_hits": 3148,
+      "guaranteed_misses": 5045
+    }
+  ],
+  "simultaneous_guaranteed_misses": 5045
+}
