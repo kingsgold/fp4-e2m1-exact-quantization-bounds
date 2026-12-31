@@ -1,0 +1,75 @@
+{
+  "slug": "s04-fp4-e2m1-quantization-bounds",
+  "batch": 3,
+  "action": "NEW_REPO",
+  "repo": "kingsgold/fp4-e2m1-exact-quantization-bounds",
+  "version": "1.0.0",
+  "author": "Zining Li",
+  "source_audits": [
+    {
+      "file": "audit_r05_codex.json",
+      "passed": true,
+      "info": "PASS"
+    }
+  ],
+  "source_audits_passed": true,
+  "all_passed": true,
+  "copied_files": 15,
+  "skipped_count": 10,
+  "skipped_sample": [
+    [
+      "r05_codex/STATUS.md",
+      "excluded_name"
+    ],
+    [
+      "r05_codex/codex.pid",
+      "excluded_ext:.pid"
+    ],
+    [
+      "r05_codex/codex_prompt.txt",
+      "privacy:home_path,host_r730xd,host_devbox1,host_xiaoxin,tool_r730xd_slot,ip_vtc"
+    ],
+    [
+      "r05_codex/codex_run.log",
+      "excluded_ext:.log"
+    ],
+    [
+      "r05_codex/slot.sh",
+      "privacy:host_r730xd,tool_r730xd_slot"
+    ],
+    [
+      "r05_codex/lean/Lower.olean",
+      "excluded_ext:.olean"
+    ],
+    [
+      "r05_codex/lean/Model.olean",
+      "excluded_ext:.olean"
+    ],
+    [
+      "r05_codex/lean/Rotation.olean",
+      "excluded_ext:.olean"
+    ],
+    [
+      "r05_codex/lean/Rows.olean",
+      "excluded_ext:.olean"
+    ],
+    [
+      "r05_codex/lean/Upper.olean",
+      "excluded_ext:.olean"
+    ]
+  ],
+  "py_syntax_errors": [],
+  "json_errors": [],
+  "scan": {
+    "file_count": 18,
+    "total_bytes": 64660,
+    "lean_files": 5,
+    "privacy_hits": [],
+    "binary_hits": [],
+    "lean_hits": []
+  },
+  "replay": {
+    "status": "SYNTAX_AND_JSON_PASS",
+    "detail": "py_checked=5 err=0, json_checked=2 err=0; upstream cold audit receipts all_passed=True."
+  }
+}
